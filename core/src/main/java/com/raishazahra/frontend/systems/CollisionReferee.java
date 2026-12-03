@@ -4,6 +4,7 @@ package com.raishazahra.frontend.systems;
 import com.raishazahra.frontend.objects.GameObject;
 import com.raishazahra.frontend.objects.Player;
 import com.raishazahra.frontend.objects.bullets.Bullet;
+import com.raishazahra.frontend.objects.enemies.Boss;
 import com.raishazahra.frontend.objects.enemies.Enemy;
 import com.raishazahra.frontend.objects.items.Item;
 import com.raishazahra.frontend.objects.items.ItemType;
@@ -21,13 +22,13 @@ public class CollisionReferee {
         List<GameObject> entities,
         BulletManager bulletManager
     ) {
-
         if (player == null || entities == null || bulletManager == null) {
             return;
         }
 
         List<GameObject> newDrops = new ArrayList<>();
 
+        // Player bullets hit enemies and bosses
         for (Bullet bullet : bulletManager.getActivePlayerBullets()) {
 
             if (bullet.isDestroyed()) {
@@ -36,44 +37,46 @@ public class CollisionReferee {
 
             for (GameObject entity : entities) {
 
-                if (entity instanceof Enemy enemy
-                    && !enemy.isDestroyed()
-                    && enemy.isAlive()) {
+                if (!(entity instanceof Enemy enemy)
+                    || enemy.isDestroyed()
+                    || !enemy.isAlive()) {
+                    continue;
+                }
 
-                    if (bullet.getCoreHitbox().overlaps(
-                        enemy.getCoreHitbox()
-                    )) {
+                // Boss can temporarily become invulnerable
+                if (enemy instanceof Boss boss && !boss.canTakeDamage()) {
+                    continue;
+                }
 
-                        boolean wasAlive = enemy.isAlive();
+                if (bullet.getCoreHitbox().overlaps(enemy.getCoreHitbox())) {
 
-                        enemy.takeDamage(bullet.getDamage());
+                    boolean wasAlive = enemy.isAlive();
 
-                        if (wasAlive && !enemy.isAlive()) {
+                    enemy.takeDamage(bullet.getDamage());
 
-                            // Add enemy score to player
-                            player.addScore(enemy.getScoreValue());
+                    if (wasAlive && !enemy.isAlive()) {
 
-                            // Create POWER item drop
-                            Item powerDrop = EntityFactory.createItem(
-                                enemy.getX(),
-                                enemy.getY(),
-                                ItemType.POWER
-                            );
+                        player.addScore(enemy.getScoreValue());
 
-                            if (powerDrop != null) {
-                                newDrops.add(powerDrop);
-                            }
+                        // Drop POWER item when enemy is defeated
+                        Item powerDrop = EntityFactory.createItem(
+                            enemy.getX(),
+                            enemy.getY(),
+                            ItemType.POWER
+                        );
+
+                        if (powerDrop != null) {
+                            newDrops.add(powerDrop);
                         }
-
-                        // Destroy bullet after hitting enemy
-                        bullet.destroy();
-
-                        break;
                     }
+
+                    bullet.destroy();
+                    break;
                 }
             }
         }
 
+        // Enemy bullets hit player or give graze points
         if (!player.isDestroyed()) {
 
             for (Bullet bullet : bulletManager.getActiveEnemyBullets()) {
@@ -82,26 +85,17 @@ public class CollisionReferee {
                     continue;
                 }
 
-
-                if (bullet.getCoreHitbox().overlaps(
-                    player.getCoreHitbox()
-                )) {
+                if (bullet.getCoreHitbox().overlaps(player.getCoreHitbox())) {
 
                     player.takeDamage(bullet.getDamage());
-
                     bullet.destroy();
-
                     continue;
                 }
 
-
                 if (!bullet.hasBeenGrazed()
-                    && bullet.getCoreHitbox().overlaps(
-                    player.getGrazeHitbox()
-                )) {
+                    && bullet.getCoreHitbox().overlaps(player.getGrazeHitbox())) {
 
                     bullet.setGrazed(true);
-
                     player.addGraze();
 
                     System.out.println(
@@ -113,40 +107,45 @@ public class CollisionReferee {
             }
         }
 
+        // Item collection and physical enemy contact
+        if (!player.isDestroyed()) {
 
-        for (GameObject entity : entities) {
+            for (GameObject entity : entities) {
 
-            if (entity.isDestroyed()) {
-                continue;
-            }
-
-            // Case A: Item Collection
-            if (entity instanceof Item item) {
-
-                if (item.getCoreHitbox().overlaps(
-                    player.getCoreHitbox()
-                ) || item.getCoreHitbox().overlaps(
-                    player.getGrazeHitbox()
-                )) {
-
-                    player.collectItem(item);
+                if (entity.isDestroyed()) {
+                    continue;
                 }
-            }
 
-            // Case B: Physical Enemy Contact
-            else if (entity instanceof Enemy enemy) {
+                // Item collection
+                if (entity instanceof Item item) {
 
-                if (!enemy.isDestroyed()
-                    && player.getCoreHitbox().overlaps(
-                    enemy.getCoreHitbox()
-                )) {
+                    if (item.getCoreHitbox().overlaps(player.getCoreHitbox())
+                        || item.getCoreHitbox().overlaps(player.getGrazeHitbox())) {
 
-                    player.takeDamage(10);
+                        player.collectItem(item);
+                    }
+                }
+
+                // Physical contact with enemies and bosses
+                else if (entity instanceof Enemy enemy) {
+
+                    if (!enemy.isAlive() || enemy.isDestroyed()) {
+                        continue;
+                    }
+
+                    // Boss may be non-collidable during its intro
+                    if (enemy instanceof Boss boss && !boss.isCollidable()) {
+                        continue;
+                    }
+
+                    if (player.getCoreHitbox().overlaps(enemy.getCoreHitbox())) {
+                        player.takeDamage(10);
+                    }
                 }
             }
         }
 
-
+        // Add newly created drops after iteration
         entities.addAll(newDrops);
     }
 }
