@@ -23,7 +23,6 @@ public abstract class NonSpellState implements WaveState {
     private List<Supplier<Attack>> attacks;
     private Attack currentAttack;
     private int currentIndex;
-
     private float phaseTimer;
     private float introTimer;
 
@@ -52,8 +51,12 @@ public abstract class NonSpellState implements WaveState {
     }
 
     @Override
-    public void onEnter(LevelWaveManager manager) {
+    public String getName() {
+        return getPhaseName();
+    }
 
+    @Override
+    public void onEnter(LevelWaveManager manager) {
         Boss boss = manager.getBoss();
 
         if (boss == null || boss.isDestroyed()) {
@@ -76,16 +79,12 @@ public abstract class NonSpellState implements WaveState {
         phaseTimer = 0f;
 
         if (getIntroSeconds() > 0f) {
-
             boss.setCanTakeDamage(false);
             boss.setCollidable(isCollidableDuringIntro());
             boss.setMovementPattern(createIntroMovement(boss));
-
         } else {
-
             boss.setCanTakeDamage(true);
             boss.setCollidable(true);
-
             boss.setMovementPattern(
                 BossGlide.random(
                     boss,
@@ -97,21 +96,18 @@ public abstract class NonSpellState implements WaveState {
         }
 
         attacks = createAttacks(manager.getPlayer());
-
         currentAttack = null;
         currentIndex = 0;
 
         startNextAttack();
 
         System.out.println(
-            "[" + getClass().getSimpleName() + "] "
-                + getPhaseName()
+            "[" + getClass().getSimpleName() + "] " + getPhaseName()
         );
     }
 
     @Override
     public void update(LevelWaveManager manager, float delta) {
-
         Boss boss = manager.getBoss();
 
         if (boss == null || boss.isDestroyed()) {
@@ -120,13 +116,10 @@ public abstract class NonSpellState implements WaveState {
 
         phaseTimer += delta;
 
-        // Handle boss intro
         if (introTimer < getIntroSeconds()) {
-
             introTimer += delta;
 
             if (introTimer >= getIntroSeconds()) {
-
                 boss.setCanTakeDamage(true);
                 boss.setCollidable(true);
 
@@ -143,7 +136,6 @@ public abstract class NonSpellState implements WaveState {
             return;
         }
 
-        // Check phase transition
         if (boss.getHp() <= getLifeThreshold()
             || phaseTimer >= getTimeoutSeconds()) {
 
@@ -160,9 +152,7 @@ public abstract class NonSpellState implements WaveState {
             return;
         }
 
-        // Update current attack
         if (currentAttack != null) {
-
             currentAttack.update(
                 (EntityShooter) boss,
                 manager.getBulletManager(),
@@ -176,7 +166,6 @@ public abstract class NonSpellState implements WaveState {
     }
 
     private void startNextAttack() {
-
         if (attacks == null || attacks.isEmpty()) {
             currentAttack = null;
             return;

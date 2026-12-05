@@ -3,8 +3,11 @@ package com.raishazahra.frontend;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.utils.ScreenUtils;
+import com.badlogic.gdx.utils.viewport.FitViewport;
+import com.badlogic.gdx.math.Vector2;
 
 import com.raishazahra.frontend.commands.Command;
 import com.raishazahra.frontend.commands.InputHandler;
@@ -12,50 +15,75 @@ import com.raishazahra.frontend.commands.InputHandler;
 import com.raishazahra.frontend.objects.GameObject;
 import com.raishazahra.frontend.objects.Player;
 import com.raishazahra.frontend.objects.enemies.Boss;
-import com.raishazahra.frontend.objects.enemies.Fairy;
-import com.raishazahra.frontend.objects.items.Item;
-import com.raishazahra.frontend.objects.items.ItemType;
 
-import com.raishazahra.frontend.observers.GameObserver;
+import com.raishazahra.frontend.states.LevelWaveManager;
+
 import com.raishazahra.frontend.systems.AssetManager;
 import com.raishazahra.frontend.systems.AudioSystem;
 import com.raishazahra.frontend.systems.BulletManager;
 import com.raishazahra.frontend.systems.CollisionReferee;
 import com.raishazahra.frontend.systems.EntityFactory;
-import com.raishazahra.frontend.ui.GameHUD;
 
-import java.util.ArrayList;
-import java.util.Iterator;
+import com.raishazahra.frontend.ui.GameHUD;
+import com.raishazahra.frontend.ui.BossHealthBar;
+import com.raishazahra.frontend.ui.MidnightFantasyEffects;
+import com.raishazahra.frontend.ui.BossWarningEffect;
+
 import java.util.List;
 
 public class Main extends ApplicationAdapter {
 
+    private static final float VIRTUAL_WIDTH = 640f;
+    private static final float VIRTUAL_HEIGHT = 480f;
+
     private SpriteBatch batch;
+    private BitmapFont phaseFont;
+
+    private FitViewport viewport;
 
     private Player player;
-    private Boss boss;
-
     private List<GameObject> entities;
 
     private BulletManager bulletManager;
     private CollisionReferee collisionReferee;
-
     private InputHandler inputHandler;
-    private GameHUD gameHUD;
 
-    private float enemyShootTimer = 0f;
+    private GameHUD gameHUD;
+    private BossHealthBar bossHealthBar;
+
+    private MidnightFantasyEffects visualEffects;
+    private BossWarningEffect bossWarningEffect;
+
+    private LevelWaveManager waveManager;
+
+    private Boss trackedBoss;
 
     @Override
     public void create() {
 
         batch = new SpriteBatch();
 
-        entities = new ArrayList<>();
+        viewport = new FitViewport(
+            VIRTUAL_WIDTH,
+            VIRTUAL_HEIGHT
+        );
 
-        // Initialize assets
+        viewport.update(
+            Gdx.graphics.getWidth(),
+            Gdx.graphics.getHeight(),
+            true
+        );
+
+        batch.setProjectionMatrix(
+            viewport.getCamera().combined
+        );
+
+        phaseFont = new BitmapFont();
+        phaseFont.getData().setScale(1.25f);
+        phaseFont.setColor(0.9f, 0.8f, 1f, 1f);
+
         AssetManager.getInstance().init();
 
-        // Initialize audio
         AudioSystem audio = AudioSystem.getInstance();
 
         audio.loadSound("shoot", "shoot.wav");
@@ -65,115 +93,69 @@ public class Main extends ApplicationAdapter {
         audio.loadBgm("game_bgm.wav");
         audio.playBgm();
 
-        // Initialize BulletManager
         bulletManager = new BulletManager();
-
-        // Initialize CollisionReferee
         collisionReferee = new CollisionReferee();
 
-        // Create Player
         player = EntityFactory.createPlayer(
-            280, 40,
+            280f,
+            40f,
             "Reimu Hakurei",
             100,
             15,
             3
         );
 
-        // Create Fairies
-        Fairy redFairy = EntityFactory.createFairy(
-            150, 380,
-            "Red Fairy",
-            20
+        waveManager = new LevelWaveManager(
+            player,
+            bulletManager
         );
 
-        Fairy blueFairy = EntityFactory.createFairy(
-            250, 380,
-            "Blue Fairy",
-            20,
-            "fairy_idle_blue"
-        );
+        entities = waveManager.getEntities();
 
-        // Create Boss
-        boss = EntityFactory.createBoss(
-            380, 400,
-            "Rumia",
-            150
-        );
-
-        // Create Items
-        Item powerItem = EntityFactory.createItem(
-            200, 450,
-            ItemType.POWER
-        );
-
-        Item pointItem = EntityFactory.createItem(
-            320, 480,
-            ItemType.POINT
-        );
-
-        // Add entities
-        entities.add(player);
-        entities.add(redFairy);
-        entities.add(blueFairy);
-        entities.add(boss);
-        entities.add(powerItem);
-        entities.add(pointItem);
-
-        // Initialize Command Pattern
         inputHandler = new InputHandler(entities);
 
-        // Initialize Observer Pattern
         gameHUD = new GameHUD();
         player.addObserver(gameHUD);
+
+        bossHealthBar = new BossHealthBar();
+
+        visualEffects = new MidnightFantasyEffects();
+
+        bossWarningEffect = new BossWarningEffect();
+
+        trackedBoss = null;
     }
 
-    // Boss shooting scheduler
-    private void updateEnemyScheduler(float delta) {
+    private Boss findActiveBoss() {
 
-        enemyShootTimer += delta;
+        for (GameObject entity : entities) {
 
-        if (enemyShootTimer >= 1.5f) {
-
-            if (boss != null && !boss.isDestroyed() && boss.isAlive()) {
-                boss.shootBullet(bulletManager);
+            if (entity instanceof Boss && !entity.isDestroyed()) {
+                return (Boss) entity;
             }
-
-            enemyShootTimer = 0f;
         }
+
+        return null;
     }
 
-    // Update and remove destroyed entities safely
-    private void updateAndClean(
-        List<GameObject> entityList,
-        float delta,
-        float screenWidth,
-        float screenHeight
-    ) {
+    private void updateBossEntrance() {
 
-        Iterator<GameObject> iterator = entityList.iterator();
+        Boss activeBoss = findActiveBoss();
 
-        while (iterator.hasNext()) {
+        if (activeBoss != trackedBoss) {
 
-            GameObject entity = iterator.next();
+            trackedBoss = activeBoss;
 
-            if (entity.isDestroyed()) {
-                iterator.remove();
-                continue;
-            }
+            if (trackedBoss != null) {
 
-            entity.update(delta);
+                bossWarningEffect.startWarning(
+                    VIRTUAL_WIDTH,
+                    VIRTUAL_HEIGHT
+                );
 
-            // Remove objects outside screen
-            if (entity.getX() + entity.getWidth() < 0 ||
-                entity.getX() > screenWidth ||
-                entity.getY() + entity.getHeight() < 0 ||
-                entity.getY() > screenHeight) {
-
-                if (entity != player && entity != boss) {
-                    entity.destroy();
-                    iterator.remove();
-                }
+                visualEffects.startBossEntrance(
+                    trackedBoss
+                );
             }
         }
     }
@@ -181,9 +163,16 @@ public class Main extends ApplicationAdapter {
     @Override
     public void render() {
 
-        float delta = Gdx.graphics.getDeltaTime();
+        float delta = Math.min(
+            Gdx.graphics.getDeltaTime(),
+            0.033f
+        );
 
-        // 1. Command Pattern: Handle player input
+        // Keep the game inside its fixed virtual resolution.
+        float width = VIRTUAL_WIDTH;
+        float height = VIRTUAL_HEIGHT;
+
+        // Input
         if (inputHandler != null) {
 
             for (Command command : inputHandler.handleInput(delta)) {
@@ -191,35 +180,63 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        // 2. Boss shooting scheduler
-        updateEnemyScheduler(delta);
+        // Game logic
+        waveManager.update(delta);
 
-        // 3. Update standard entities
-        updateAndClean(
-            entities,
-            delta,
-            Gdx.graphics.getWidth(),
-            Gdx.graphics.getHeight()
-        );
-
-        // 4. Update BulletManager
         bulletManager.update(
             delta,
-            Gdx.graphics.getWidth(),
-            Gdx.graphics.getHeight()
+            width,
+            height
         );
 
-        // 5. Mediator Pattern: Resolve collisions
         collisionReferee.resolveCollisions(
             player,
             entities,
             bulletManager
         );
 
-        // 6. Clear screen
-        ScreenUtils.clear(0.1f, 0.1f, 0.15f, 1f);
+        // Boss detection
+        updateBossEntrance();
 
-        // 7. Render entities and bullets
+        Boss activeBoss = findActiveBoss();
+
+        // Visual effects update
+        visualEffects.update(
+            delta,
+            width,
+            height
+        );
+
+        bossWarningEffect.update(
+            delta,
+            width,
+            height
+        );
+
+        // Clear the entire physical screen first.
+        ScreenUtils.clear(
+            0.005f,
+            0.005f,
+            0.015f,
+            1f
+        );
+
+        // Apply letterboxed viewport.
+        viewport.apply();
+
+        // Use virtual camera projection.
+        batch.setProjectionMatrix(
+            viewport.getCamera().combined
+        );
+
+        // Background and effects
+        visualEffects.render(
+            batch,
+            bulletManager,
+            activeBoss
+        );
+
+        // Game objects
         batch.begin();
 
         for (GameObject entity : entities) {
@@ -231,10 +248,65 @@ public class Main extends ApplicationAdapter {
 
         bulletManager.render(batch);
 
-        // 8. Observer Pattern: Render HUD
+        // HUD
         gameHUD.render(batch);
 
+        // Boss health bar
+        bossHealthBar.render(
+            batch,
+            activeBoss
+        );
+
+        // Stage information
+        phaseFont.setColor(
+            0.75f,
+            0.85f,
+            1f,
+            1f
+        );
+
+        phaseFont.draw(
+            batch,
+            waveManager.getCurrentStateName(),
+            12f,
+            height - 12f
+        );
+
+        // Stage clear
+        if (waveManager.isComplete()) {
+
+            phaseFont.setColor(
+                1f,
+                0.65f,
+                0.85f,
+                1f
+            );
+
+            phaseFont.draw(
+                batch,
+                "STAGE CLEAR!",
+                width / 2f - 65f,
+                height / 2f
+            );
+        }
+
         batch.end();
+
+        // Boss warning overlay
+        bossWarningEffect.render(batch);
+    }
+
+    @Override
+    public void resize(int width, int height) {
+
+        if (viewport != null) {
+
+            viewport.update(
+                width,
+                height,
+                true
+            );
+        }
     }
 
     @Override
@@ -244,8 +316,24 @@ public class Main extends ApplicationAdapter {
             batch.dispose();
         }
 
+        if (phaseFont != null) {
+            phaseFont.dispose();
+        }
+
         if (gameHUD != null) {
             gameHUD.dispose();
+        }
+
+        if (bossHealthBar != null) {
+            bossHealthBar.dispose();
+        }
+
+        if (visualEffects != null) {
+            visualEffects.dispose();
+        }
+
+        if (bossWarningEffect != null) {
+            bossWarningEffect.dispose();
         }
 
         AudioSystem.getInstance().dispose();

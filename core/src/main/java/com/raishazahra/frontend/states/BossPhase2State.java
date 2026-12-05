@@ -44,10 +44,7 @@ public class BossPhase2State extends SpellCardState {
     }
 
     @Override
-    protected void onSpellEnd(
-        LevelWaveManager manager,
-        Boss boss
-    ) {
+    protected void onSpellEnd(LevelWaveManager manager, Boss boss) {
         if (boss != null) {
             manager.spawnItem(
                 boss.getX(),

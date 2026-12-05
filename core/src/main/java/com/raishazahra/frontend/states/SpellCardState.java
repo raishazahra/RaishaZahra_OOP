@@ -3,6 +3,7 @@ package com.raishazahra.frontend.states;
 
 import com.raishazahra.frontend.objects.GameObject;
 import com.raishazahra.frontend.objects.enemies.Boss;
+import com.raishazahra.frontend.systems.BulletManager;
 import com.raishazahra.frontend.systems.LevelWaveManager;
 
 import java.util.List;
@@ -19,7 +20,7 @@ public abstract class SpellCardState implements WaveState {
     private List<Supplier<Attack>> blocks;
     private Attack currentBlock;
     private int blockIndex = -1;
-    private float phaseTimer = 0f;
+    private float phaseTimer;
 
     protected abstract String getSpellName();
 
@@ -55,8 +56,12 @@ public abstract class SpellCardState implements WaveState {
     }
 
     @Override
-    public void onEnter(LevelWaveManager manager) {
+    public String getName() {
+        return getSpellName();
+    }
 
+    @Override
+    public void onEnter(LevelWaveManager manager) {
         Boss boss = manager.getBoss();
 
         if (boss == null || boss.isDestroyed()) {
@@ -105,7 +110,6 @@ public abstract class SpellCardState implements WaveState {
         LevelWaveManager manager,
         float delta
     ) {
-
         Boss boss = manager.getBoss();
 
         if (boss == null || boss.isDestroyed()) {
@@ -118,9 +122,7 @@ public abstract class SpellCardState implements WaveState {
             ? TEST_TIMEOUT_SECONDS
             : getTimeoutSeconds();
 
-        // Spell intro
         if (phaseTimer >= INTRO_SECONDS) {
-
             boss.setCanTakeDamage(true);
 
             if (currentBlock == null || currentBlock.isFinished()) {
@@ -128,19 +130,20 @@ public abstract class SpellCardState implements WaveState {
             }
 
             if (currentBlock != null) {
+                BulletManager bulletManager =
+                    manager.getBulletManager();
+
                 currentBlock.update(
                     boss,
-                    manager.getBulletManager(),
+                    bulletManager,
                     delta
                 );
             }
         }
 
-        // Check spell completion
         boolean bossDefeated = boss.getHp() <= 0;
 
         if (bossDefeated || phaseTimer >= timeout) {
-
             boss.setCanTakeDamage(false);
             boss.setCollidable(false);
 
@@ -155,7 +158,6 @@ public abstract class SpellCardState implements WaveState {
     }
 
     private void startNextBlock(Boss boss) {
-
         if (blocks == null || blocks.isEmpty()) {
             currentBlock = null;
             return;
